@@ -21,6 +21,31 @@ const courses = ref([])
 const form = ref({ student_id: '', course_id: '' })
 const errors = ref({})
 const saving = ref(false)
+const payModal = ref(false)
+const payTarget = ref(null)
+const paying = ref(false)
+
+
+function openPay(e) {
+  payTarget.value = e
+  payModal.value = true
+}
+
+async function pay() {
+  paying.value = true
+  try {
+    await new Promise((r) => setTimeout(r, 900)) // simulation du traitement
+    await http(`/enrollments/${payTarget.value.id}/pay`, { method: 'POST' })
+    toast('Paiement effectué. Inscription activée.')
+    payModal.value = false
+    await load()
+  } catch (e) {
+    toast(e.message, 'error') // 409 : déjà payée
+  } finally {
+    paying.value = false
+  }
+}
+
 
 async function load() {
   loading.value = true
@@ -126,6 +151,9 @@ onMounted(load)
               <td>{{ formatDate(e.created_at) }}</td>
               <td>
                 <div class="actions">
+                  <button v-if="e.payment_status === 'unpaid'" class="btn sm" @click="openPay(e)">
+                    <Icon name="card" :size="14" /> Payer
+                  </button>
                   <button class="btn soft sm" :disabled="e.status === 'completed'" @click="complete(e)">
                     <Icon name="check" :size="14" /> Terminer
                   </button>
@@ -164,4 +192,26 @@ onMounted(load)
       <button class="btn" type="submit" form="enrollment-form" :disabled="saving">{{ saving ? 'Inscription…' : 'Inscrire' }}</button>
     </template>
   </Modal>
+  <Modal :open="payModal" title="Paiement de l'inscription" width="420px" @close="payModal = false">
+  <template v-if="payTarget">
+    <div class="cell" style="margin-bottom: 1rem">
+      <div class="avatar">{{ initials(payTarget.student?.name) }}</div>
+      <div><strong>{{ payTarget.student?.name }}</strong><small>{{ payTarget.course?.title }}</small></div>
+    </div>
+    <div class="card pad" style="background: var(--primary-soft); box-shadow: none">
+      <div class="muted">Montant à payer</div>
+      <div class="price" style="font-size: 1.8rem">{{ money(payTarget.course?.price ?? 0) }}</div>
+    </div>
+    <p class="muted" style="margin-top: .9rem">
+      Paiement simulé : aucune donnée bancaire n'est demandée. Le serveur envoie un événement
+      <code>payment.succeeded</code> signé au webhook.
+    </p>
+  </template>
+  <template #footer>
+    <button class="btn ghost" type="button" @click="payModal = false">Annuler</button>
+    <button class="btn" :disabled="paying" @click="pay">
+      <Icon name="card" :size="16" /> {{ paying ? 'Traitement…' : 'Confirmer le paiement' }}
+    </button>
+  </template>
+</Modal>
 </template>
