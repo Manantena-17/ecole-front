@@ -1,14 +1,12 @@
 <script setup>
-defineProps({ meta: { type: Object, required: true } })
-defineEmits(['change'])
+defineProps({ meta: Object })
+defineEmits(['changer'])
 </script>
 
 <template>
-  <div class="pager">
-    <span class="muted">{{ meta.total }} résultat(s) · page {{ meta.current_page }} / {{ meta.last_page }}</span>
-    <div class="pager-btns">
-      <button class="btn ghost sm" :disabled="meta.current_page <= 1" @click="$emit('change', meta.current_page - 1)">‹ Précédent</button>
-      <button class="btn ghost sm" :disabled="meta.current_page >= meta.last_page" @click="$emit('change', meta.current_page + 1)">Suivant ›</button>
-    </div>
-  </div>
+  <p class="pagination">
+    <button :disabled="meta.current_page <= 1" @click="$emit('changer', meta.current_page - 1)">Précédent</button>
+    <span>Page {{ meta.current_page }} sur {{ meta.last_page }} ({{ meta.total }} résultats)</span>
+    <button :disabled="meta.current_page >= meta.last_page" @click="$emit('changer', meta.current_page + 1)">Suivant</button>
+  </p>
 </template>

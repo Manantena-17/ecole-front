@@ -1,91 +1,93 @@
 <script setup>
 import { ref, onMounted } from 'vue'
 import { http } from '@/api/http'
-import { toast } from '@/stores/ui'
-import { initials } from '@/utils'
-import Icon from '@/components/Icon.vue'
-import Modal from '@/components/Modal.vue'
 import Pagination from '@/components/Pagination.vue'
 
-const rows = ref([])
-const meta = ref({ total: 0, current_page: 1, last_page: 1 })
+const formateurs = ref([])
+const meta = ref(null)
 const page = ref(1)
-const loading = ref(true)
-const modal = ref(false)
-const form = ref({ name: '', email: '', specialty: '' })
-const errors = ref({})
-const saving = ref(false)
 
-async function load() {
-  loading.value = true
+const form = ref({ name: '', email: '', specialty: '' })
+const erreurs = ref({})
+const message = ref('')
+const erreur = ref('')
+
+async function charger() {
   try {
-    const res = await http(`/instructors?page=${page.value}&per_page=9`)
-    rows.value = res.data
-    meta.value = res.meta
+    const rep = await http('/instructors?page=' + page.value + '&per_page=10')
+    formateurs.value = rep.data
+    meta.value = rep.meta
   } catch (e) {
-    toast(e.message, 'error')
-  } finally {
-    loading.value = false
+    erreur.value = e.message
   }
 }
 
-function openCreate() {
-  form.value = { name: '', email: '', specialty: '' }
-  errors.value = {}
-  modal.value = true
+function changerPage(p) {
+  page.value = p
+  charger()
 }
 
-async function save() {
-  saving.value = true
-  errors.value = {}
+async function ajouter() {
+  erreurs.value = {}
+  message.value = ''
+  erreur.value = ''
   try {
     await http('/instructors', { method: 'POST', body: form.value })
-    toast('Formateur créé.')
-    modal.value = false
+    message.value = 'Formateur ajouté.'
+    form.value = { name: '', email: '', specialty: '' }
     page.value = 1
-    await load()
+    charger()
   } catch (e) {
-    if (e.status === 422) errors.value = e.errors || {}
-    else toast(e.message, 'error')
-  } finally {
-    saving.value = false
+    if (e.status === 422) erreurs.value = e.errors || {}
+    else erreur.value = e.message
   }
 }
 
-onMounted(load)
+onMounted(charger)
 </script>
 
 <template>
-  <div class="page-head">
-    <div><h1>Formateurs</h1><p>L'équipe pédagogique de l'école.</p></div>
-    <button class="btn" @click="openCreate"><Icon name="plus" :size="16" /> Nouveau formateur</button>
-  </div>
+  <h1>Formateurs</h1>
 
-  <div class="grid">
-    <template v-if="loading">
-      <div v-for="n in 6" :key="n" class="card tile"><div class="sk" style="height: 20px; width: 60%"></div><div class="sk"></div></div>
-    </template>
-    <article v-for="i in rows" v-else :key="i.id" class="card tile">
-      <div class="cell">
-        <div class="avatar lg">{{ initials(i.name) }}</div>
-        <div><h3>{{ i.name }}</h3><small class="muted">{{ i.email }}</small></div>
+  <div v-if="message" class="ok">{{ message }}</div>
+  <div v-if="erreur" class="erreur">{{ erreur }}</div>
+
+  <form @submit.prevent="ajouter">
+    <fieldset>
+      <legend>Ajouter un formateur</legend>
+      <div class="ligne">
+        <div class="champ large">
+          <label>Nom</label>
+          <input v-model="form.name" />
+          <span v-if="erreurs.name" class="champ-erreur">{{ erreurs.name[0] }}</span>
+        </div>
+        <div class="champ large">
+          <label>Email</label>
+          <input v-model="form.email" />
+          <span v-if="erreurs.email" class="champ-erreur">{{ erreurs.email[0] }}</span>
+        </div>
+        <div class="champ large">
+          <label>Spécialité</label>
+          <input v-model="form.specialty" />
+          <span v-if="erreurs.specialty" class="champ-erreur">{{ erreurs.specialty[0] }}</span>
+        </div>
       </div>
-      <span class="chip indigo" style="align-self: flex-start"><Icon name="award" :size="13" /> {{ i.specialty }}</span>
-    </article>
-  </div>
+      <button class="principal">Ajouter</button>
+    </fieldset>
+  </form>
 
-  <div v-if="!loading && rows.length === 0" class="card empty">Aucun formateur pour le moment.</div>
-  <div v-if="meta.total" class="card" style="margin-top: 1rem"><Pagination :meta="meta" @change="(p) => { page = p; load() }" /></div>
+  <table>
+    <thead><tr><th>ID</th><th>Nom</th><th>Email</th><th>Spécialité</th></tr></thead>
+    <tbody>
+      <tr v-for="f in formateurs" :key="f.id">
+        <td>{{ f.id }}</td>
+        <td>{{ f.name }}</td>
+        <td>{{ f.email }}</td>
+        <td>{{ f.specialty }}</td>
+      </tr>
+      <tr v-if="formateurs.length === 0"><td colspan="4">Aucun formateur.</td></tr>
+    </tbody>
+  </table>
 
-  <Modal :open="modal" title="Nouveau formateur" @close="modal = false">
-    <form id="instructor-form" @submit.prevent="save">
-      <div class="field"><label>Nom complet</label><input v-model="form.name" /><span v-if="errors.name" class="err">{{ errors.name[0] }}</span></div>
-      <div class="field"><label>Email</label><input v-model="form.email" type="email" /><span v-if="errors.email" class="err">{{ errors.email[0] }}</span></div>
-      <div class="field"><label>Spécialité</label><input v-model="form.specialty" /><span v-if="errors.specialty" class="err">{{ errors.specialty[0] }}</span></div>
-    </form>
-    <template #footer>
-      <button class="btn ghost" type="button" @click="modal = false">Annuler</button>
-      <button class="btn" type="submit" form="instructor-form" :disabled="saving">{{ saving ? 'Enregistrement…' : 'Enregistrer' }}</button>
-    </template>
-  </Modal>
+  <Pagination v-if="meta" :meta="meta" @changer="changerPage" />
 </template>

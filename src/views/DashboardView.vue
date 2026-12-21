@@ -1,101 +1,92 @@
 <script setup>
-import { ref, onMounted, computed } from 'vue'
+import { ref, onMounted } from 'vue'
 import { http } from '@/api/http'
 import { auth } from '@/stores/auth'
-import { toast } from '@/stores/ui'
-import { initials, formatDate, money } from '@/utils'
-import Icon from '@/components/Icon.vue'
-import Badge from '@/components/Badge.vue'
+import { formatDate, prix, statuts } from '@/utils'
 
-const loading = ref(true)
-const s = ref({ students: 0, courses: 0, instructors: 0, enrollments: 0, pending: 0, active: 0, completed: 0, paid: 0 })
-const recent = ref([])
+const compteurs = ref(null)
+const recentes = ref([])
+const erreur = ref('')
 
-const total = async (path) => (await http(path)).meta.total
+async function total(chemin) {
+  const rep = await http(chemin)
+  return rep.meta.total
+}
+
+function pourcentage(n) {
+  if (!compteurs.value.inscriptions) return 0
+  return Math.round((n / compteurs.value.inscriptions) * 100)
+}
 
 onMounted(async () => {
   try {
-    const [students, courses, instructors, enrollments, pending, active, completed, paid, rec] = await Promise.all([
-      total('/students?per_page=1'),
-      total('/courses?per_page=1'),
-      total('/instructors?per_page=1'),
-      total('/enrollments?per_page=1'),
-      total('/enrollments?status=pending&per_page=1'),
-      total('/enrollments?status=active&per_page=1'),
-      total('/enrollments?status=completed&per_page=1'),
-      total('/enrollments?payment_status=paid&per_page=1'),
-      http('/enrollments?per_page=5'),
-    ])
-    s.value = { students, courses, instructors, enrollments, pending, active, completed, paid }
-    recent.value = rec.data
+    compteurs.value = {
+      etudiants: await total('/students?per_page=1'),
+      cours: await total('/courses?per_page=1'),
+      formateurs: await total('/instructors?per_page=1'),
+      inscriptions: await total('/enrollments?per_page=1'),
+      enAttente: await total('/enrollments?status=pending&per_page=1'),
+      actives: await total('/enrollments?status=active&per_page=1'),
+      terminees: await total('/enrollments?status=completed&per_page=1'),
+      payees: await total('/enrollments?payment_status=paid&per_page=1'),
+    }
+    recentes.value = (await http('/enrollments?per_page=5')).data
   } catch (e) {
-    toast(e.message, 'error')
-  } finally {
-    loading.value = false
+    erreur.value = e.message
   }
 })
-
-const cards = computed(() => [
-  { label: 'Étudiants', value: s.value.students, icon: 'users', color: 'indigo' },
-  { label: 'Cours', value: s.value.courses, icon: 'book', color: 'violet' },
-  { label: 'Formateurs', value: s.value.instructors, icon: 'award', color: 'amber' },
-  { label: 'Inscriptions', value: s.value.enrollments, icon: 'clipboard', color: 'green' },
-])
-
-const pct = (n) => (s.value.enrollments ? Math.round((n / s.value.enrollments) * 100) : 0)
 </script>
 
 <template>
-  <div class="page-head">
-    <div>
-      <h1>Bonjour, {{ auth.user?.name }}</h1>
-      <p>Voici un aperçu de votre école aujourd'hui.</p>
-    </div>
-  </div>
+  <h1>Tableau de bord</h1>
+  <p>Bonjour {{ auth.user?.name }}, voici un résumé de l'école.</p>
 
-  <div class="stats">
-    <div v-for="c in cards" :key="c.label" class="card stat">
-      <div class="stat-icon" :class="c.color"><Icon :name="c.icon" :size="22" /></div>
-      <div>
-        <div v-if="loading" class="sk" style="width: 50px; height: 28px"></div>
-        <strong v-else>{{ c.value }}</strong>
-        <span>{{ c.label }}</span>
-      </div>
-    </div>
-  </div>
+  <div v-if="erreur" class="erreur">{{ erreur }}</div>
 
-  <div class="two">
-    <div class="card pad">
-      <h3 class="title">Répartition des inscriptions</h3>
-      <div class="bar-row">
-        <div class="top"><span>En attente</span><span>{{ s.pending }} · {{ pct(s.pending) }}%</span></div>
-        <div class="bar"><i class="amber" :style="{ width: pct(s.pending) + '%' }"></i></div>
-      </div>
-      <div class="bar-row">
-        <div class="top"><span>Actives</span><span>{{ s.active }} · {{ pct(s.active) }}%</span></div>
-        <div class="bar"><i class="blue" :style="{ width: pct(s.active) + '%' }"></i></div>
-      </div>
-      <div class="bar-row">
-        <div class="top"><span>Terminées</span><span>{{ s.completed }} · {{ pct(s.completed) }}%</span></div>
-        <div class="bar"><i class="green" :style="{ width: pct(s.completed) + '%' }"></i></div>
-      </div>
-      <div class="bar-row" style="margin-bottom: 0">
-        <div class="top"><span>Payées</span><span>{{ s.paid }} · {{ pct(s.paid) }}%</span></div>
-        <div class="bar"><i class="violet" :style="{ width: pct(s.paid) + '%' }"></i></div>
-      </div>
-    </div>
+  <template v-if="compteurs">
+    <fieldset>
+      <legend>Totaux</legend>
+      <table style="max-width: 400px">
+        <thead><tr><th>Élément</th><th>Nombre</th></tr></thead>
+        <tbody>
+          <tr><td>Étudiants</td><td>{{ compteurs.etudiants }}</td></tr>
+          <tr><td>Cours</td><td>{{ compteurs.cours }}</td></tr>
+          <tr><td>Formateurs</td><td>{{ compteurs.formateurs }}</td></tr>
+          <tr><td>Inscriptions</td><td>{{ compteurs.inscriptions }}</td></tr>
+        </tbody>
+      </table>
+    </fieldset>
 
-    <div class="card pad">
-      <h3 class="title">Dernières inscriptions</h3>
-      <div v-if="!loading && recent.length === 0" class="empty">Aucune inscription pour le moment.</div>
-      <div v-for="e in recent" :key="e.id" class="list-item">
-        <div class="avatar sm">{{ initials(e.student?.name) }}</div>
-        <div class="grow">
-          <strong>{{ e.student?.name }}</strong>
-          <small class="muted">{{ e.course?.title }} · {{ money(e.course?.price ?? 0) }} · {{ formatDate(e.created_at) }}</small>
-        </div>
-        <Badge :value="e.status" />
-      </div>
-    </div>
-  </div>
+    <fieldset>
+      <legend>Répartition des inscriptions</legend>
+      <table style="max-width: 400px">
+        <thead><tr><th>Catégorie</th><th>Nombre</th><th>%</th></tr></thead>
+        <tbody>
+          <tr><td>En attente</td><td>{{ compteurs.enAttente }}</td><td>{{ pourcentage(compteurs.enAttente) }} %</td></tr>
+          <tr><td>Actives</td><td>{{ compteurs.actives }}</td><td>{{ pourcentage(compteurs.actives) }} %</td></tr>
+          <tr><td>Terminées</td><td>{{ compteurs.terminees }}</td><td>{{ pourcentage(compteurs.terminees) }} %</td></tr>
+          <tr><td>Payées</td><td>{{ compteurs.payees }}</td><td>{{ pourcentage(compteurs.payees) }} %</td></tr>
+        </tbody>
+      </table>
+    </fieldset>
+
+    <fieldset>
+      <legend>Dernières inscriptions</legend>
+      <table>
+        <thead>
+          <tr><th>Étudiant</th><th>Cours</th><th>Prix</th><th>Statut</th><th>Date</th></tr>
+        </thead>
+        <tbody>
+          <tr v-for="i in recentes" :key="i.id">
+            <td>{{ i.student ? i.student.name : '-' }}</td>
+            <td>{{ i.course ? i.course.title : '-' }}</td>
+            <td>{{ i.course ? prix(i.course.price) : '-' }}</td>
+            <td>{{ statuts[i.status] }}</td>
+            <td>{{ formatDate(i.created_at) }}</td>
+          </tr>
+          <tr v-if="recentes.length === 0"><td colspan="5">Aucune inscription.</td></tr>
+        </tbody>
+      </table>
+    </fieldset>
+  </template>
 </template>

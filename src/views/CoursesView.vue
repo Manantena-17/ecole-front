@@ -1,183 +1,216 @@
 <script setup>
-import { ref, watch, onMounted } from 'vue'
+import { ref, onMounted } from 'vue'
 import { http } from '@/api/http'
-import { toast, confirmDialog } from '@/stores/ui'
-import { initials, money } from '@/utils'
-import Icon from '@/components/Icon.vue'
-import Modal from '@/components/Modal.vue'
+import { prix } from '@/utils'
 import Pagination from '@/components/Pagination.vue'
 
-const courses = ref([])
-const instructors = ref([])
-const meta = ref({ total: 0, current_page: 1, last_page: 1 })
+const cours = ref([])
+const formateurs = ref([])
+const meta = ref(null)
 const page = ref(1)
-const fInstructor = ref('')
-const sortDir = ref('')
-const loading = ref(true)
+const filtreFormateur = ref('')
+const tri = ref('')
 
-const modal = ref(false)
-const editingId = ref(null)
-const blank = () => ({ title: '', description: '', price: '', duration_hours: '', instructor_id: '' })
-const form = ref(blank())
-const errors = ref({})
-const saving = ref(false)
-const generatingId = ref(null)
+const vide = () => ({ title: '', description: '', price: '', duration_hours: '', instructor_id: '' })
+const form = ref(vide())
+const idEnCours = ref(null)
+const erreurs = ref({})
+const message = ref('')
+const erreur = ref('')
+const enGeneration = ref(null)
 
-async function load() {
-  loading.value = true
+async function charger() {
   try {
-    const q = new URLSearchParams({ page: page.value, per_page: 9 })
-    if (fInstructor.value) q.set('instructor_id', fInstructor.value)
-    if (sortDir.value) { q.set('sort', 'price'); q.set('direction', sortDir.value) }
-    const res = await http(`/courses?${q}`)
-    courses.value = res.data
-    meta.value = res.meta
+    const params = new URLSearchParams({ page: page.value, per_page: 10 })
+    if (filtreFormateur.value) params.set('instructor_id', filtreFormateur.value)
+    if (tri.value) {
+      params.set('sort', 'price')
+      params.set('direction', tri.value)
+    }
+    const rep = await http('/courses?' + params)
+    cours.value = rep.data
+    meta.value = rep.meta
   } catch (e) {
-    toast(e.message, 'error')
-  } finally {
-    loading.value = false
+    erreur.value = e.message
   }
 }
 
-function openCreate() {
-  editingId.value = null
-  form.value = blank()
-  errors.value = {}
-  modal.value = true
+function filtrer() {
+  page.value = 1
+  charger()
 }
 
-function openEdit(c) {
-  editingId.value = c.id
-  form.value = { title: c.title, description: c.description ?? '', price: c.price, duration_hours: c.duration_hours, instructor_id: c.instructor_id }
-  errors.value = {}
-  modal.value = true
+function changerPage(p) {
+  page.value = p
+  charger()
 }
 
-async function save() {
-  saving.value = true
-  errors.value = {}
+function vider() {
+  form.value = vide()
+  idEnCours.value = null
+  erreurs.value = {}
+}
+
+function modifier(c) {
+  idEnCours.value = c.id
+  form.value = {
+    title: c.title,
+    description: c.description || '',
+    price: c.price,
+    duration_hours: c.duration_hours,
+    instructor_id: c.instructor_id,
+  }
+  erreurs.value = {}
+  message.value = ''
+}
+
+async function enregistrer() {
+  erreurs.value = {}
+  message.value = ''
+  erreur.value = ''
   const body = { ...form.value, description: form.value.description || null }
   try {
-    if (editingId.value) await http(`/courses/${editingId.value}`, { method: 'PUT', body })
-    else await http('/courses', { method: 'POST', body })
-    toast(editingId.value ? 'Cours modifié.' : 'Cours créé.')
-    modal.value = false
-    if (!editingId.value) page.value = 1
-    await load()
+    if (idEnCours.value) {
+      await http('/courses/' + idEnCours.value, { method: 'PUT', body })
+      message.value = 'Cours modifié.'
+    } else {
+      await http('/courses', { method: 'POST', body })
+      message.value = 'Cours ajouté.'
+      page.value = 1
+    }
+    vider()
+    charger()
   } catch (e) {
-    if (e.status === 422) errors.value = e.errors || {}
-    else toast(e.message, 'error')
-  } finally {
-    saving.value = false
+    if (e.status === 422) erreurs.value = e.errors || {}
+    else erreur.value = e.message
   }
 }
 
-async function remove(c) {
-  const ok = await confirmDialog({ title: 'Supprimer le cours', message: `Supprimer « ${c.title} » ?` })
-  if (!ok) return
+async function supprimer(c) {
+  if (!confirm('Supprimer le cours « ' + c.title + ' » ?')) return
+  message.value = ''
+  erreur.value = ''
   try {
-    await http(`/courses/${c.id}`, { method: 'DELETE' })
-    toast('Cours supprimé.')
-    if (courses.value.length === 1 && page.value > 1) page.value--
-    await load()
+    await http('/courses/' + c.id, { method: 'DELETE' })
+    message.value = 'Cours supprimé.'
+    if (cours.value.length === 1 && page.value > 1) page.value--
+    charger()
   } catch (e) {
-    toast(e.message, 'error') // 409 : inscriptions actives
+    erreur.value = e.message // 409 si des inscriptions actives existent
   }
 }
 
-async function generate(c) {
-  generatingId.value = c.id
+async function genererDescription(c) {
+  enGeneration.value = c.id
+  message.value = ''
+  erreur.value = ''
   try {
-    const res = await http(`/courses/${c.id}/generate-description`, { method: 'POST' })
-    toast(res.message)
-    await load()
+    await http('/courses/' + c.id + '/generate-description', { method: 'POST' })
+    message.value = 'Description générée.'
+    charger()
   } catch (e) {
-    toast(e.message, 'error') // 503 : service IA indisponible
+    erreur.value = e.message // 503 si le service IA est indisponible
   } finally {
-    generatingId.value = null
+    enGeneration.value = null
   }
 }
 
-watch([fInstructor, sortDir], () => { page.value = 1; load() })
+function court(texte) {
+  if (!texte) return '-'
+  return texte.length > 80 ? texte.slice(0, 80) + '...' : texte
+}
+
 onMounted(async () => {
-  try { instructors.value = (await http('/instructors?per_page=100')).data } catch (e) { toast(e.message, 'error') }
-  load()
+  try {
+    const rep = await http('/instructors?per_page=100')
+    formateurs.value = rep.data
+  } catch (e) {
+    erreur.value = e.message
+  }
+  charger()
 })
 </script>
 
 <template>
-  <div class="page-head">
-    <div><h1>Cours</h1><p>Catalogue des formations proposées.</p></div>
-    <button class="btn" @click="openCreate"><Icon name="plus" :size="16" /> Nouveau cours</button>
-  </div>
+  <h1>Cours</h1>
 
-  <div class="toolbar">
-    <select v-model="fInstructor">
-      <option value="">Tous les formateurs</option>
-      <option v-for="i in instructors" :key="i.id" :value="i.id">{{ i.name }}</option>
+  <div v-if="message" class="ok">{{ message }}</div>
+  <div v-if="erreur" class="erreur">{{ erreur }}</div>
+
+  <form @submit.prevent="enregistrer">
+    <fieldset>
+      <legend>{{ idEnCours ? 'Modifier un cours' : 'Ajouter un cours' }}</legend>
+      <div class="ligne">
+        <div class="champ large">
+          <label>Titre</label>
+          <input v-model="form.title" />
+          <span v-if="erreurs.title" class="champ-erreur">{{ erreurs.title[0] }}</span>
+        </div>
+        <div class="champ">
+          <label>Prix</label>
+          <input v-model.number="form.price" type="number" min="0" style="width: 120px" />
+          <span v-if="erreurs.price" class="champ-erreur">{{ erreurs.price[0] }}</span>
+        </div>
+        <div class="champ">
+          <label>Durée (heures)</label>
+          <input v-model.number="form.duration_hours" type="number" min="1" style="width: 120px" />
+          <span v-if="erreurs.duration_hours" class="champ-erreur">{{ erreurs.duration_hours[0] }}</span>
+        </div>
+        <div class="champ">
+          <label>Formateur</label>
+          <select v-model="form.instructor_id">
+            <option value="">-- choisir --</option>
+            <option v-for="f in formateurs" :key="f.id" :value="f.id">{{ f.name }}</option>
+          </select>
+          <span v-if="erreurs.instructor_id" class="champ-erreur">{{ erreurs.instructor_id[0] }}</span>
+        </div>
+      </div>
+      <div class="champ" style="margin-bottom: 10px">
+        <label>Description <span class="petit">(laisser vide pour la générer par IA)</span></label>
+        <textarea v-model="form.description" rows="2"></textarea>
+      </div>
+      <button class="principal">{{ idEnCours ? 'Enregistrer' : 'Ajouter' }}</button>
+      <button v-if="idEnCours" type="button" @click="vider">Annuler</button>
+    </fieldset>
+  </form>
+
+  <div class="barre">
+    <label>Formateur :</label>
+    <select v-model="filtreFormateur" @change="filtrer">
+      <option value="">Tous</option>
+      <option v-for="f in formateurs" :key="f.id" :value="f.id">{{ f.name }}</option>
     </select>
-    <select v-model="sortDir">
-      <option value="">Tri par défaut</option>
-      <option value="asc">Prix croissant</option>
-      <option value="desc">Prix décroissant</option>
+    <label>Tri par prix :</label>
+    <select v-model="tri" @change="filtrer">
+      <option value="">Aucun</option>
+      <option value="asc">Croissant</option>
+      <option value="desc">Décroissant</option>
     </select>
   </div>
 
-  <div class="grid">
-    <template v-if="loading">
-      <div v-for="n in 6" :key="n" class="card tile">
-        <div class="sk" style="width: 40%"></div><div class="sk" style="height: 20px; width: 80%"></div>
-        <div class="sk"></div><div class="sk" style="width: 70%"></div>
-      </div>
-    </template>
+  <table>
+    <thead>
+      <tr><th>ID</th><th>Titre</th><th>Formateur</th><th>Prix</th><th>Durée</th><th>Description</th><th>Actions</th></tr>
+    </thead>
+    <tbody>
+      <tr v-for="c in cours" :key="c.id">
+        <td>{{ c.id }}</td>
+        <td>{{ c.title }}</td>
+        <td>{{ c.instructor ? c.instructor.name : '-' }}</td>
+        <td>{{ prix(c.price) }}</td>
+        <td>{{ c.duration_hours }} h</td>
+        <td>{{ court(c.description) }}</td>
+        <td class="actions">
+          <button v-if="!c.description" :disabled="enGeneration === c.id" @click="genererDescription(c)">
+            {{ enGeneration === c.id ? 'Génération...' : 'Générer (IA)' }}
+          </button>
+          <button @click="modifier(c)">Modifier</button>
+          <button class="danger" @click="supprimer(c)">Supprimer</button>
+        </td>
+      </tr>
+      <tr v-if="cours.length === 0"><td colspan="7">Aucun cours.</td></tr>
+    </tbody>
+  </table>
 
-    <article v-for="c in courses" v-else :key="c.id" class="card tile">
-      <div class="tile-top">
-        <span class="chip"><Icon name="clock" :size="13" /> {{ c.duration_hours }} h</span>
-        <span class="price">{{ money(c.price) }}</span>
-      </div>
-      <h3>{{ c.title }}</h3>
-      <div class="by">
-        <div class="avatar sm">{{ initials(c.instructor?.name) }}</div>
-        <div><strong>{{ c.instructor?.name || '—' }}</strong><small>{{ c.instructor?.specialty }}</small></div>
-      </div>
-      <p class="desc" :class="{ none: !c.description }">{{ c.description || 'Aucune description pour le moment.' }}</p>
-      <div class="tile-foot">
-        <button v-if="!c.description" class="btn ai sm" :disabled="generatingId === c.id" @click="generate(c)">
-          <Icon name="sparkles" :size="14" /> {{ generatingId === c.id ? 'Génération…' : 'Générer (IA)' }}
-        </button>
-        <button class="btn ghost sm" @click="openEdit(c)"><Icon name="edit" :size="14" /> Modifier</button>
-        <button class="btn danger sm" @click="remove(c)"><Icon name="trash" :size="14" /></button>
-      </div>
-    </article>
-  </div>
-
-  <div v-if="!loading && courses.length === 0" class="card empty">Aucun cours trouvé.</div>
-  <div v-if="meta.total" class="card" style="margin-top: 1rem"><Pagination :meta="meta" @change="(p) => { page = p; load() }" /></div>
-
-  <Modal :open="modal" :title="editingId ? 'Modifier le cours' : 'Nouveau cours'" width="580px" @close="modal = false">
-    <form id="course-form" @submit.prevent="save">
-      <div class="field"><label>Titre</label><input v-model="form.title" /><span v-if="errors.title" class="err">{{ errors.title[0] }}</span></div>
-      <div class="form-grid">
-        <div class="field"><label>Prix</label><input v-model.number="form.price" type="number" min="0" /><span v-if="errors.price" class="err">{{ errors.price[0] }}</span></div>
-        <div class="field"><label>Durée (heures)</label><input v-model.number="form.duration_hours" type="number" min="1" /><span v-if="errors.duration_hours" class="err">{{ errors.duration_hours[0] }}</span></div>
-      </div>
-      <div class="field">
-        <label>Formateur</label>
-        <select v-model="form.instructor_id">
-          <option value="">— Choisir —</option>
-          <option v-for="i in instructors" :key="i.id" :value="i.id">{{ i.name }} ({{ i.specialty }})</option>
-        </select>
-        <span v-if="errors.instructor_id" class="err">{{ errors.instructor_id[0] }}</span>
-      </div>
-      <div class="field">
-        <label>Description <span class="muted">(laisser vide pour la générer par IA)</span></label>
-        <textarea v-model="form.description" rows="3"></textarea>
-      </div>
-    </form>
-    <template #footer>
-      <button class="btn ghost" type="button" @click="modal = false">Annuler</button>
-      <button class="btn" type="submit" form="course-form" :disabled="saving">{{ saving ? 'Enregistrement…' : 'Enregistrer' }}</button>
-    </template>
-  </Modal>
+  <Pagination v-if="meta" :meta="meta" @changer="changerPage" />
 </template>
