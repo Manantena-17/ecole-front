@@ -1,171 +1,150 @@
 <script setup>
-import { ref, watch, onMounted } from 'vue'
+import { ref, onMounted } from 'vue'
 import { http } from '@/api/http'
-import { toast, confirmDialog } from '@/stores/ui'
-import { initials, formatDate } from '@/utils'
-import Icon from '@/components/Icon.vue'
-import Badge from '@/components/Badge.vue'
-import Modal from '@/components/Modal.vue'
+import { formatDate } from '@/utils'
 import Pagination from '@/components/Pagination.vue'
 
-const rows = ref([])
-const meta = ref({ total: 0, current_page: 1, last_page: 1 })
+const etudiants = ref([])
+const meta = ref(null)
 const page = ref(1)
-const search = ref('')
-const loading = ref(true)
+const recherche = ref('')
 
-const modal = ref(false)
-const editingId = ref(null)
 const form = ref({ name: '', email: '', phone: '' })
-const errors = ref({})
-const saving = ref(false)
-const detail = ref(null)
-let timer
+const idEnCours = ref(null) // null = ajout, sinon modification
+const erreurs = ref({})
+const message = ref('')
+const erreur = ref('')
 
-async function load() {
-  loading.value = true
+async function charger() {
   try {
-    const q = new URLSearchParams({ page: page.value, per_page: 8 })
-    if (search.value) q.set('name', search.value)
-    const res = await http(`/students?${q}`)
-    rows.value = res.data
-    meta.value = res.meta
+    const params = new URLSearchParams({ page: page.value, per_page: 10 })
+    if (recherche.value) params.set('name', recherche.value)
+    const rep = await http('/students?' + params)
+    etudiants.value = rep.data
+    meta.value = rep.meta
   } catch (e) {
-    toast(e.message, 'error')
-  } finally {
-    loading.value = false
+    erreur.value = e.message
   }
 }
 
-function openCreate() {
-  editingId.value = null
+function rechercher() {
+  page.value = 1
+  charger()
+}
+
+function changerPage(p) {
+  page.value = p
+  charger()
+}
+
+function vider() {
   form.value = { name: '', email: '', phone: '' }
-  errors.value = {}
-  modal.value = true
+  idEnCours.value = null
+  erreurs.value = {}
 }
 
-function openEdit(s) {
-  editingId.value = s.id
-  form.value = { name: s.name, email: s.email, phone: s.phone ?? '' }
-  errors.value = {}
-  modal.value = true
+function modifier(e) {
+  idEnCours.value = e.id
+  form.value = { name: e.name, email: e.email, phone: e.phone || '' }
+  erreurs.value = {}
+  message.value = ''
 }
 
-async function save() {
-  saving.value = true
-  errors.value = {}
+async function enregistrer() {
+  erreurs.value = {}
+  message.value = ''
+  erreur.value = ''
   const body = { ...form.value, phone: form.value.phone || null }
   try {
-    if (editingId.value) await http(`/students/${editingId.value}`, { method: 'PUT', body })
-    else await http('/students', { method: 'POST', body })
-    toast(editingId.value ? 'Étudiant modifié.' : 'Étudiant créé.')
-    modal.value = false
-    if (!editingId.value) page.value = 1
-    await load()
+    if (idEnCours.value) {
+      await http('/students/' + idEnCours.value, { method: 'PUT', body })
+      message.value = 'Étudiant modifié.'
+    } else {
+      await http('/students', { method: 'POST', body })
+      message.value = 'Étudiant ajouté.'
+      page.value = 1
+    }
+    vider()
+    charger()
   } catch (e) {
-    if (e.status === 422) errors.value = e.errors || {}
-    else toast(e.message, 'error')
-  } finally {
-    saving.value = false
+    if (e.status === 422) erreurs.value = e.errors || {}
+    else erreur.value = e.message
   }
 }
 
-async function remove(s) {
-  const ok = await confirmDialog({ title: 'Supprimer l\'étudiant', message: `Supprimer ${s.name} ? Ses inscriptions seront aussi supprimées.` })
-  if (!ok) return
+async function supprimer(e) {
+  if (!confirm('Supprimer ' + e.name + ' ?')) return
+  message.value = ''
+  erreur.value = ''
   try {
-    await http(`/students/${s.id}`, { method: 'DELETE' })
-    toast('Étudiant supprimé.')
-    if (rows.value.length === 1 && page.value > 1) page.value--
-    await load()
-  } catch (e) {
-    toast(e.message, 'error')
+    await http('/students/' + e.id, { method: 'DELETE' })
+    message.value = 'Étudiant supprimé.'
+    if (etudiants.value.length === 1 && page.value > 1) page.value--
+    charger()
+  } catch (err) {
+    erreur.value = err.message
   }
 }
 
-async function openDetail(s) {
-  try {
-    detail.value = (await http(`/students/${s.id}`)).data
-  } catch (e) {
-    toast(e.message, 'error')
-  }
-}
-
-watch(search, () => {
-  clearTimeout(timer)
-  timer = setTimeout(() => { page.value = 1; load() }, 350)
-})
-onMounted(load)
+onMounted(charger)
 </script>
 
 <template>
-  <div class="page-head">
-    <div><h1>Étudiants</h1><p>Gérez les étudiants inscrits sur la plateforme.</p></div>
-    <button class="btn" @click="openCreate"><Icon name="plus" :size="16" /> Nouvel étudiant</button>
-  </div>
+  <h1>Étudiants</h1>
 
-  <div class="toolbar">
-    <div class="search"><Icon name="search" :size="16" /><input v-model="search" placeholder="Rechercher par nom…" /></div>
-  </div>
+  <div v-if="message" class="ok">{{ message }}</div>
+  <div v-if="erreur" class="erreur">{{ erreur }}</div>
 
-  <div class="card">
-    <div class="table-wrap">
-      <table>
-        <thead><tr><th>Étudiant</th><th>Téléphone</th><th>Inscrit le</th><th></th></tr></thead>
-        <tbody>
-          <template v-if="loading">
-            <tr v-for="n in 5" :key="n"><td colspan="4"><div class="sk"></div></td></tr>
-          </template>
-          <template v-else>
-            <tr v-for="s in rows" :key="s.id">
-              <td>
-                <div class="cell">
-                  <div class="avatar">{{ initials(s.name) }}</div>
-                  <div><strong>{{ s.name }}</strong><small>{{ s.email }}</small></div>
-                </div>
-              </td>
-              <td>{{ s.phone || '—' }}</td>
-              <td>{{ formatDate(s.enrolled_at) }}</td>
-              <td>
-                <div class="actions">
-                  <button class="icon-btn" title="Détails" @click="openDetail(s)"><Icon name="eye" /></button>
-                  <button class="icon-btn" title="Modifier" @click="openEdit(s)"><Icon name="edit" /></button>
-                  <button class="icon-btn" title="Supprimer" @click="remove(s)"><Icon name="trash" /></button>
-                </div>
-              </td>
-            </tr>
-            <tr v-if="rows.length === 0"><td colspan="4" class="empty">Aucun étudiant trouvé.</td></tr>
-          </template>
-        </tbody>
-      </table>
-    </div>
-    <Pagination :meta="meta" @change="(p) => { page = p; load() }" />
-  </div>
-
-  <Modal :open="modal" :title="editingId ? 'Modifier l\'étudiant' : 'Nouvel étudiant'" @close="modal = false">
-    <form id="student-form" @submit.prevent="save">
-      <div class="field"><label>Nom complet</label><input v-model="form.name" /><span v-if="errors.name" class="err">{{ errors.name[0] }}</span></div>
-      <div class="field"><label>Email</label><input v-model="form.email" type="email" /><span v-if="errors.email" class="err">{{ errors.email[0] }}</span></div>
-      <div class="field"><label>Téléphone</label><input v-model="form.phone" /><span v-if="errors.phone" class="err">{{ errors.phone[0] }}</span></div>
-    </form>
-    <template #footer>
-      <button class="btn ghost" type="button" @click="modal = false">Annuler</button>
-      <button class="btn" type="submit" form="student-form" :disabled="saving">{{ saving ? 'Enregistrement…' : 'Enregistrer' }}</button>
-    </template>
-  </Modal>
-
-  <Modal :open="!!detail" title="Détail de l'étudiant" @close="detail = null">
-    <template v-if="detail">
-      <div class="cell" style="margin-bottom: 1rem">
-        <div class="avatar lg">{{ initials(detail.name) }}</div>
-        <div><strong>{{ detail.name }}</strong><small>{{ detail.email }} · {{ detail.phone || 'pas de téléphone' }}</small></div>
+  <form @submit.prevent="enregistrer">
+    <fieldset>
+      <legend>{{ idEnCours ? 'Modifier un étudiant' : 'Ajouter un étudiant' }}</legend>
+      <div class="ligne">
+        <div class="champ large">
+          <label>Nom</label>
+          <input v-model="form.name" />
+          <span v-if="erreurs.name" class="champ-erreur">{{ erreurs.name[0] }}</span>
+        </div>
+        <div class="champ large">
+          <label>Email</label>
+          <input v-model="form.email" />
+          <span v-if="erreurs.email" class="champ-erreur">{{ erreurs.email[0] }}</span>
+        </div>
+        <div class="champ large">
+          <label>Téléphone</label>
+          <input v-model="form.phone" />
+          <span v-if="erreurs.phone" class="champ-erreur">{{ erreurs.phone[0] }}</span>
+        </div>
       </div>
-      <h3 class="title" style="font-size: .95rem; margin-bottom: .5rem">Inscriptions ({{ detail.enrollments?.length || 0 }})</h3>
-      <div v-if="!detail.enrollments?.length" class="muted">Aucune inscription.</div>
-      <div v-for="e in detail.enrollments" :key="e.id" class="list-item">
-        <div class="grow"><strong>Cours n°{{ e.course_id }}</strong><small class="muted">{{ formatDate(e.created_at) }}</small></div>
-        <Badge :value="e.status" /><Badge :value="e.payment_status" />
-      </div>
-    </template>
-  </Modal>
+      <button class="principal">{{ idEnCours ? 'Enregistrer' : 'Ajouter' }}</button>
+      <button v-if="idEnCours" type="button" @click="vider">Annuler</button>
+    </fieldset>
+  </form>
+
+  <form class="barre" @submit.prevent="rechercher">
+    <label>Rechercher par nom :</label>
+    <input v-model="recherche" />
+    <button>Rechercher</button>
+  </form>
+
+  <table>
+    <thead>
+      <tr><th>ID</th><th>Nom</th><th>Email</th><th>Téléphone</th><th>Inscrit le</th><th>Actions</th></tr>
+    </thead>
+    <tbody>
+      <tr v-for="e in etudiants" :key="e.id">
+        <td>{{ e.id }}</td>
+        <td>{{ e.name }}</td>
+        <td>{{ e.email }}</td>
+        <td>{{ e.phone || '-' }}</td>
+        <td>{{ formatDate(e.enrolled_at) }}</td>
+        <td class="actions">
+          <button @click="modifier(e)">Modifier</button>
+          <button class="danger" @click="supprimer(e)">Supprimer</button>
+        </td>
+      </tr>
+      <tr v-if="etudiants.length === 0"><td colspan="6">Aucun étudiant.</td></tr>
+    </tbody>
+  </table>
+
+  <Pagination v-if="meta" :meta="meta" @changer="changerPage" />
 </template>

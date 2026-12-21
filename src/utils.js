@@ -1,17 +1,15 @@
-export const CURRENCY = 'Ar' // change en '€' si tu préfères
+export function formatDate(d) {
+  return d ? new Date(d).toLocaleDateString('fr-FR') : '-'
+}
 
-export const money = (v) => `${Number(v).toLocaleString('fr-FR')} ${CURRENCY}`
+export function prix(v) {
+  return Number(v).toLocaleString('fr-FR') + ' Ar'
+}
 
-export const initials = (name = '') =>
-  name.split(' ').filter(Boolean).slice(0, 2).map((w) => w[0].toUpperCase()).join('') || '?'
-
-export const formatDate = (d) =>
-  d ? new Date(d).toLocaleDateString('fr-FR', { day: '2-digit', month: 'short', year: 'numeric' }) : '—'
-
-export const STATUS = {
-  pending: ['En attente', 'amber'],
-  active: ['Actif', 'blue'],
-  completed: ['Terminé', 'green'],
-  unpaid: ['Impayé', 'red'],
-  paid: ['Payé', 'green'],
+export const statuts = {
+  pending: 'En attente',
+  active: 'Actif',
+  completed: 'Terminé',
+  unpaid: 'Impayé',
+  paid: 'Payé',
 }

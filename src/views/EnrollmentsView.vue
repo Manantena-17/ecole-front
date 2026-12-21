@@ -1,217 +1,164 @@
 <script setup>
-import { ref, watch, onMounted } from 'vue'
+import { ref, onMounted } from 'vue'
 import { http } from '@/api/http'
-import { toast } from '@/stores/ui'
-import { initials, formatDate, money } from '@/utils'
-import Icon from '@/components/Icon.vue'
-import Badge from '@/components/Badge.vue'
-import Modal from '@/components/Modal.vue'
+import { formatDate, prix, statuts } from '@/utils'
 import Pagination from '@/components/Pagination.vue'
 
-const rows = ref([])
-const meta = ref({ total: 0, current_page: 1, last_page: 1 })
+const inscriptions = ref([])
+const etudiants = ref([])
+const cours = ref([])
+const meta = ref(null)
 const page = ref(1)
-const fStatus = ref('')
-const fPayment = ref('')
-const loading = ref(true)
+const filtreStatut = ref('')
+const filtrePaiement = ref('')
 
-const modal = ref(false)
-const students = ref([])
-const courses = ref([])
 const form = ref({ student_id: '', course_id: '' })
-const errors = ref({})
-const saving = ref(false)
-const payModal = ref(false)
-const payTarget = ref(null)
-const paying = ref(false)
+const erreurs = ref({})
+const message = ref('')
+const erreur = ref('')
 
-
-function openPay(e) {
-  payTarget.value = e
-  payModal.value = true
-}
-
-async function pay() {
-  paying.value = true
+async function charger() {
   try {
-    await new Promise((r) => setTimeout(r, 900)) // simulation du traitement
-    await http(`/enrollments/${payTarget.value.id}/pay`, { method: 'POST' })
-    toast('Paiement effectué. Inscription activée.')
-    payModal.value = false
-    await load()
+    const params = new URLSearchParams({ page: page.value, per_page: 10 })
+    if (filtreStatut.value) params.set('status', filtreStatut.value)
+    if (filtrePaiement.value) params.set('payment_status', filtrePaiement.value)
+    const rep = await http('/enrollments?' + params)
+    inscriptions.value = rep.data
+    meta.value = rep.meta
   } catch (e) {
-    toast(e.message, 'error') // 409 : déjà payée
-  } finally {
-    paying.value = false
+    erreur.value = e.message
   }
 }
 
-
-async function load() {
-  loading.value = true
-  try {
-    const q = new URLSearchParams({ page: page.value, per_page: 8 })
-    if (fStatus.value) q.set('status', fStatus.value)
-    if (fPayment.value) q.set('payment_status', fPayment.value)
-    const res = await http(`/enrollments?${q}`)
-    rows.value = res.data
-    meta.value = res.meta
-  } catch (e) {
-    toast(e.message, 'error')
-  } finally {
-    loading.value = false
-  }
+function filtrer() {
+  page.value = 1
+  charger()
 }
 
-async function openCreate() {
-  form.value = { student_id: '', course_id: '' }
-  errors.value = {}
-  modal.value = true
-  if (!students.value.length) {
-    try {
-      const [s, c] = await Promise.all([http('/students?per_page=100'), http('/courses?per_page=100')])
-      students.value = s.data
-      courses.value = c.data
-    } catch (e) {
-      toast(e.message, 'error')
-    }
-  }
+function changerPage(p) {
+  page.value = p
+  charger()
 }
 
-async function save() {
-  saving.value = true
-  errors.value = {}
+async function inscrire() {
+  erreurs.value = {}
+  message.value = ''
+  erreur.value = ''
   try {
     await http('/enrollments', { method: 'POST', body: form.value })
-    toast('Inscription créée.')
-    modal.value = false
+    message.value = 'Inscription créée.'
+    form.value = { student_id: '', course_id: '' }
     page.value = 1
-    await load()
+    charger()
   } catch (e) {
-    if (e.status === 422) errors.value = e.errors || {}
-    else toast(e.message, 'error') // 409 : déjà inscrit
-  } finally {
-    saving.value = false
+    if (e.status === 422) erreurs.value = e.errors || {}
+    else erreur.value = e.message // 409 : déjà inscrit
   }
 }
 
-async function complete(e) {
+async function terminer(i) {
+  message.value = ''
+  erreur.value = ''
   try {
-    await http(`/enrollments/${e.id}/complete`, { method: 'PATCH' })
-    toast('Inscription terminée.')
-    await load()
-  } catch (err) {
-    toast(err.message, 'error')
+    await http('/enrollments/' + i.id + '/complete', { method: 'PATCH' })
+    message.value = 'Inscription terminée.'
+    charger()
+  } catch (e) {
+    erreur.value = e.message
   }
 }
 
-watch([fStatus, fPayment], () => { page.value = 1; load() })
-onMounted(load)
+async function payer(i) {
+  if (!confirm('Confirmer le paiement de ' + prix(i.course.price) + ' pour ' + i.student.name + ' ?')) return
+  message.value = ''
+  erreur.value = ''
+  try {
+    await http('/enrollments/' + i.id + '/pay', { method: 'POST' })
+    message.value = 'Paiement effectué.'
+    charger()
+  } catch (e) {
+    erreur.value = e.message
+  }
+}
+
+onMounted(async () => {
+  try {
+    etudiants.value = (await http('/students?per_page=100')).data
+    cours.value = (await http('/courses?per_page=100')).data
+  } catch (e) {
+    erreur.value = e.message
+  }
+  charger()
+})
 </script>
 
 <template>
-  <div class="page-head">
-    <div><h1>Inscriptions</h1><p>Suivi des inscriptions et des paiements.</p></div>
-    <button class="btn" @click="openCreate"><Icon name="plus" :size="16" /> Inscrire un étudiant</button>
-  </div>
+  <h1>Inscriptions</h1>
 
-  <div class="toolbar">
-    <select v-model="fStatus">
-      <option value="">Tous les statuts</option>
+  <div v-if="message" class="ok">{{ message }}</div>
+  <div v-if="erreur" class="erreur">{{ erreur }}</div>
+
+  <form @submit.prevent="inscrire">
+    <fieldset>
+      <legend>Inscrire un étudiant à un cours</legend>
+      <div class="ligne">
+        <div class="champ large">
+          <label>Étudiant</label>
+          <select v-model="form.student_id">
+            <option value="">-- choisir --</option>
+            <option v-for="e in etudiants" :key="e.id" :value="e.id">{{ e.name }} ({{ e.email }})</option>
+          </select>
+          <span v-if="erreurs.student_id" class="champ-erreur">{{ erreurs.student_id[0] }}</span>
+        </div>
+        <div class="champ large">
+          <label>Cours</label>
+          <select v-model="form.course_id">
+            <option value="">-- choisir --</option>
+            <option v-for="c in cours" :key="c.id" :value="c.id">{{ c.title }}</option>
+          </select>
+          <span v-if="erreurs.course_id" class="champ-erreur">{{ erreurs.course_id[0] }}</span>
+        </div>
+      </div>
+      <button class="principal">Inscrire</button>
+    </fieldset>
+  </form>
+
+  <div class="barre">
+    <label>Statut :</label>
+    <select v-model="filtreStatut" @change="filtrer">
+      <option value="">Tous</option>
       <option value="pending">En attente</option>
       <option value="active">Actif</option>
       <option value="completed">Terminé</option>
     </select>
-    <select v-model="fPayment">
-      <option value="">Tous les paiements</option>
+    <label>Paiement :</label>
+    <select v-model="filtrePaiement" @change="filtrer">
+      <option value="">Tous</option>
       <option value="unpaid">Impayé</option>
       <option value="paid">Payé</option>
     </select>
   </div>
 
-  <div class="card">
-    <div class="table-wrap">
-      <table>
-        <thead><tr><th>Étudiant</th><th>Cours</th><th>Statut</th><th>Paiement</th><th>Date</th><th></th></tr></thead>
-        <tbody>
-          <template v-if="loading">
-            <tr v-for="n in 5" :key="n"><td colspan="6"><div class="sk"></div></td></tr>
-          </template>
-          <template v-else>
-            <tr v-for="e in rows" :key="e.id">
-              <td>
-                <div class="cell">
-                  <div class="avatar sm">{{ initials(e.student?.name) }}</div>
-                  <div><strong>{{ e.student?.name }}</strong><small>{{ e.student?.email }}</small></div>
-                </div>
-              </td>
-              <td><strong>{{ e.course?.title }}</strong><small class="muted" style="display: block">{{ money(e.course?.price ?? 0) }}</small></td>
-              <td><Badge :value="e.status" /></td>
-              <td><Badge :value="e.payment_status" /></td>
-              <td>{{ formatDate(e.created_at) }}</td>
-              <td>
-                <div class="actions">
-                  <button v-if="e.payment_status === 'unpaid'" class="btn sm" @click="openPay(e)">
-                    <Icon name="card" :size="14" /> Payer
-                  </button>
-                  <button class="btn soft sm" :disabled="e.status === 'completed'" @click="complete(e)">
-                    <Icon name="check" :size="14" /> Terminer
-                  </button>
-                </div>
-              </td>
-            </tr>
-            <tr v-if="rows.length === 0"><td colspan="6" class="empty">Aucune inscription trouvée.</td></tr>
-          </template>
-        </tbody>
-      </table>
-    </div>
-    <Pagination :meta="meta" @change="(p) => { page = p; load() }" />
-  </div>
+  <table>
+    <thead>
+      <tr><th>ID</th><th>Étudiant</th><th>Cours</th><th>Statut</th><th>Paiement</th><th>Date</th><th>Actions</th></tr>
+    </thead>
+    <tbody>
+      <tr v-for="i in inscriptions" :key="i.id">
+        <td>{{ i.id }}</td>
+        <td>{{ i.student ? i.student.name : '-' }}</td>
+        <td>{{ i.course ? i.course.title : '-' }}</td>
+        <td>{{ statuts[i.status] }}</td>
+        <td>{{ statuts[i.payment_status] }}</td>
+        <td>{{ formatDate(i.created_at) }}</td>
+        <td class="actions">
+          <button v-if="i.payment_status === 'unpaid'" @click="payer(i)">Payer</button>
+          <button :disabled="i.status === 'completed'" @click="terminer(i)">Terminer</button>
+        </td>
+      </tr>
+      <tr v-if="inscriptions.length === 0"><td colspan="7">Aucune inscription.</td></tr>
+    </tbody>
+  </table>
 
-  <Modal :open="modal" title="Inscrire un étudiant" @close="modal = false">
-    <form id="enrollment-form" @submit.prevent="save">
-      <div class="field">
-        <label>Étudiant</label>
-        <select v-model="form.student_id">
-          <option value="">— Choisir —</option>
-          <option v-for="s in students" :key="s.id" :value="s.id">{{ s.name }} ({{ s.email }})</option>
-        </select>
-        <span v-if="errors.student_id" class="err">{{ errors.student_id[0] }}</span>
-      </div>
-      <div class="field">
-        <label>Cours</label>
-        <select v-model="form.course_id">
-          <option value="">— Choisir —</option>
-          <option v-for="c in courses" :key="c.id" :value="c.id">{{ c.title }} · {{ money(c.price) }}</option>
-        </select>
-        <span v-if="errors.course_id" class="err">{{ errors.course_id[0] }}</span>
-      </div>
-    </form>
-    <template #footer>
-      <button class="btn ghost" type="button" @click="modal = false">Annuler</button>
-      <button class="btn" type="submit" form="enrollment-form" :disabled="saving">{{ saving ? 'Inscription…' : 'Inscrire' }}</button>
-    </template>
-  </Modal>
-  <Modal :open="payModal" title="Paiement de l'inscription" width="420px" @close="payModal = false">
-  <template v-if="payTarget">
-    <div class="cell" style="margin-bottom: 1rem">
-      <div class="avatar">{{ initials(payTarget.student?.name) }}</div>
-      <div><strong>{{ payTarget.student?.name }}</strong><small>{{ payTarget.course?.title }}</small></div>
-    </div>
-    <div class="card pad" style="background: var(--primary-soft); box-shadow: none">
-      <div class="muted">Montant à payer</div>
-      <div class="price" style="font-size: 1.8rem">{{ money(payTarget.course?.price ?? 0) }}</div>
-    </div>
-    <p class="muted" style="margin-top: .9rem">
-      Paiement simulé : aucune donnée bancaire n'est demandée. Le serveur envoie un événement
-      <code>payment.succeeded</code> signé au webhook.
-    </p>
-  </template>
-  <template #footer>
-    <button class="btn ghost" type="button" @click="payModal = false">Annuler</button>
-    <button class="btn" :disabled="paying" @click="pay">
-      <Icon name="card" :size="16" /> {{ paying ? 'Traitement…' : 'Confirmer le paiement' }}
-    </button>
-  </template>
-</Modal>
+  <Pagination v-if="meta" :meta="meta" @changer="changerPage" />
 </template>
