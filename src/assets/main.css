@@ -197,3 +197,32 @@ td.actions button { margin-right: 4px; }
   .deux { grid-template-columns: 1fr; }
   .contenu { padding: 16px 12px; }
 }
+
+
+/* ---------- Fenêtre modale ---------- */
+.fond-modal {
+  position: fixed; inset: 0; z-index: 50;
+  background: rgba(15, 37, 82, .55);
+  display: grid; place-items: center; padding: 16px;
+}
+.modal {
+  background: #fff; border-radius: 14px; width: 100%; max-height: 90vh;
+  display: flex; flex-direction: column;
+  box-shadow: 0 20px 50px rgba(15, 37, 82, .35);
+}
+.modal-haut { display: flex; justify-content: space-between; align-items: center; padding: 14px 18px; border-bottom: 1px solid var(--bordure); }
+.modal-haut h2 { margin: 0; font-size: 17px; }
+.modal-x { border: 0; background: transparent; font-size: 24px; line-height: 1; padding: 0 8px; color: var(--gris); }
+.modal-x:hover { background: #f2f5fa; color: var(--texte); }
+.modal-corps { padding: 18px; overflow-y: auto; }
+.modal-corps h2 { font-size: 15px; margin: 14px 0 6px; }
+.modal-pied { display: flex; justify-content: flex-end; gap: 8px; flex-wrap: wrap; padding: 12px 18px; border-top: 1px solid var(--bordure); background: #f8fafd; border-radius: 0 0 14px 14px; }
+.modal .champ { margin-bottom: 12px; }
+.modal .ligne { margin-bottom: 0; }
+.modal .ligne .champ { flex: 1; min-width: 150px; }
+.modal input, .modal select, .modal textarea { width: 100%; }
+.fiche { display: grid; grid-template-columns: 130px 1fr; gap: 8px 14px; margin: 0 0 6px; }
+.fiche dt { color: var(--gris); }
+.fiche dd { margin: 0; font-weight: 600; }
+.liste-simple { margin: 6px 0 0; padding-left: 18px; }
+.liste-simple li { margin-bottom: 4px; }

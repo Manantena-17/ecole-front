@@ -1,22 +1,40 @@
 <script setup>
-import Icon from './Icon.vue'
-defineProps({ open: Boolean, title: String, width: { type: String, default: '500px' } })
-defineEmits(['close'])
+import { watch, onUnmounted } from 'vue'
+
+const props = defineProps({
+  ouvert: Boolean,
+  titre: String,
+  largeur: { type: String, default: '560px' },
+})
+const emit = defineEmits(['fermer'])
+
+function surEchap(e) {
+  if (e.key === 'Escape') emit('fermer')
+}
+
+watch(() => props.ouvert, (o) => {
+  document.body.style.overflow = o ? 'hidden' : '' // bloque le défilement derrière la fenêtre
+  if (o) window.addEventListener('keydown', surEchap)
+  else window.removeEventListener('keydown', surEchap)
+})
+
+onUnmounted(() => {
+  document.body.style.overflow = ''
+  window.removeEventListener('keydown', surEchap)
+})
 </script>
 
 <template>
   <Teleport to="body">
-    <Transition name="fade">
-      <div v-if="open" class="overlay" @mousedown.self="$emit('close')">
-        <div class="modal" :style="{ maxWidth: width }" role="dialog" aria-modal="true">
-          <header class="modal-head">
-            <h3>{{ title }}</h3>
-            <button class="icon-btn" type="button" @click="$emit('close')"><Icon name="x" /></button>
-          </header>
-          <div class="modal-body"><slot /></div>
-          <footer v-if="$slots.footer" class="modal-foot"><slot name="footer" /></footer>
-        </div>
+    <div v-if="ouvert" class="fond-modal" @mousedown.self="emit('fermer')">
+      <div class="modal" :style="{ maxWidth: largeur }" role="dialog" aria-modal="true">
+        <header class="modal-haut">
+          <h2>{{ titre }}</h2>
+          <button class="modal-x" type="button" aria-label="Fermer" @click="emit('fermer')">×</button>
+        </header>
+        <div class="modal-corps"><slot /></div>
+        <footer v-if="$slots.pied" class="modal-pied"><slot name="pied" /></footer>
       </div>
-    </Transition>
+    </div>
   </Teleport>
 </template>
