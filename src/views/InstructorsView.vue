@@ -19,6 +19,7 @@ const coursDuFormateur = ref([])
 const form = ref({ name: '', email: '', specialty: '' })
 const erreurs = ref({})
 const erreurModal = ref('')
+const chargementDetail = ref(false)
 
 const titreModal = computed(() => {
   if (mode.value === 'creation') return 'Ajouter un formateur'
@@ -69,11 +70,14 @@ async function ouvrirDetail(f) {
   coursDuFormateur.value = []
   erreurModal.value = ''
   modalOuverte.value = true
+  chargementDetail.value = true
   try {
     const rep = await http('/courses?instructor_id=' + f.id + '&per_page=100')
-    coursDuFormateur.value = rep.data
+    if (courant.value && courant.value.id === f.id) coursDuFormateur.value = rep.data
   } catch (e) {
-    erreurModal.value = e.message
+    if (courant.value && courant.value.id === f.id) erreurModal.value = e.message
+  } finally {
+    if (courant.value && courant.value.id === f.id) chargementDetail.value = false
   }
 }
 
@@ -121,7 +125,7 @@ onMounted(charger)
         <td>{{ f.email }}</td>
         <td>{{ f.specialty }}</td>
         <td class="actions">
-          <button @click="ouvrirDetail(f)">Voir</button>
+          <button type="button" @click="ouvrirDetail(f)">Voir</button>
           <button @click="ouvrirEdition(f)">Modifier</button>
         </td>
       </tr>
@@ -135,16 +139,26 @@ onMounted(charger)
     <div v-if="erreurModal" class="erreur">{{ erreurModal }}</div>
 
     <template v-if="mode === 'detail' && courant">
+      <div class="detail-entete">
+        <span class="detail-etiquette">Formateur #{{ courant.id }}</span>
+        <h3>{{ courant.name }}</h3>
+        <p>{{ courant.specialty || 'Spécialité non renseignée' }}</p>
+      </div>
       <dl class="fiche">
-        <dt>Nom</dt><dd>{{ courant.name }}</dd>
-        <dt>Email</dt><dd>{{ courant.email }}</dd>
-        <dt>Spécialité</dt><dd>{{ courant.specialty }}</dd>
+        <dt>Email</dt><dd><a :href="'mailto:' + courant.email">{{ courant.email }}</a></dd>
+        <dt>Spécialité</dt><dd>{{ courant.specialty || '—' }}</dd>
       </dl>
-      <h2>Cours ({{ coursDuFormateur.length }})</h2>
-      <p v-if="coursDuFormateur.length === 0" class="petit">Aucun cours pour ce formateur.</p>
-      <ul v-else class="liste-simple">
-        <li v-for="c in coursDuFormateur" :key="c.id">{{ c.title }} — {{ prix(c.price) }} — {{ c.duration_hours }} h</li>
-      </ul>
+      <section class="detail-section">
+        <h3>Cours associés <span class="detail-compte">{{ chargementDetail ? '…' : erreurModal ? '—' : coursDuFormateur.length }}</span></h3>
+        <p v-if="chargementDetail" class="chargement-modal" role="status">Chargement des cours…</p>
+        <p v-else-if="!erreurModal && coursDuFormateur.length === 0" class="petit">Aucun cours pour ce formateur.</p>
+        <ul v-else class="liste-cours-modal">
+          <li v-for="c in coursDuFormateur" :key="c.id">
+            <div><strong>{{ c.title }}</strong><span>{{ c.duration_hours }} h</span></div>
+            <span class="detail-prix">{{ prix(c.price) }}</span>
+          </li>
+        </ul>
+      </section>
     </template>
 
     <form v-else id="form-formateur" @submit.prevent="enregistrer">

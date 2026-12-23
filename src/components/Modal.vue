@@ -27,9 +27,9 @@ onUnmounted(() => {
 <template>
   <Teleport to="body">
     <div v-if="ouvert" class="fond-modal" @mousedown.self="emit('fermer')">
-      <div class="modal" :style="{ maxWidth: largeur }" role="dialog" aria-modal="true">
+      <div class="modal" :style="{ maxWidth: largeur }" role="dialog" aria-modal="true" aria-labelledby="modal-titre">
         <header class="modal-haut">
-          <h2>{{ titre }}</h2>
+          <h2 id="modal-titre">{{ titre }}</h2>
           <button class="modal-x" type="button" aria-label="Fermer" @click="emit('fermer')">×</button>
         </header>
         <div class="modal-corps"><slot /></div>

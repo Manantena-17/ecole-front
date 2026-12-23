@@ -226,3 +226,29 @@ td.actions button { margin-right: 4px; }
 .fiche dd { margin: 0; font-weight: 600; }
 .liste-simple { margin: 6px 0 0; padding-left: 18px; }
 .liste-simple li { margin-bottom: 4px; }
+.detail-entete { padding: 2px 0 16px; }
+.detail-etiquette { display: inline-block; color: var(--bleu); background: var(--bleu-clair); border-radius: 99px; padding: 3px 9px; font-size: 11px; font-weight: 700; }
+.detail-entete h3 { margin: 10px 0 3px; font-size: 21px; }
+.detail-entete p { margin: 0; color: var(--gris); }
+.detail-stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.detail-stat { display: flex; flex-direction: column; gap: 5px; background: #f5f7fb; border: 1px solid var(--bordure); border-radius: 10px; padding: 12px; }
+.detail-stat span { color: var(--gris); font-size: 12px; }
+.detail-stat strong { font-size: 16px; }
+.detail-section { border-top: 1px solid var(--bordure); margin-top: 18px; padding-top: 15px; }
+.detail-section h3 { display: flex; align-items: center; gap: 8px; margin: 0 0 9px; font-size: 14px; }
+.detail-section p { margin: 0; }
+.detail-description { white-space: pre-line; line-height: 1.6; }
+.detail-compte { display: inline-grid; place-items: center; min-width: 22px; height: 22px; padding: 0 6px; border-radius: 99px; color: var(--bleu); background: var(--bleu-clair); font-size: 12px; }
+.chargement-modal { padding: 16px 0; color: var(--gris); }
+.liste-cours-modal { list-style: none; margin: 0; padding: 0; }
+.liste-cours-modal li { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 11px 12px; border: 1px solid var(--bordure); border-radius: 9px; margin-top: 8px; }
+.liste-cours-modal li > div { display: flex; flex-direction: column; gap: 3px; }
+.liste-cours-modal li > div span { color: var(--gris); font-size: 12px; }
+.detail-prix { color: var(--bleu); font-weight: 700; white-space: nowrap; }
+.modal a { color: var(--bleu); text-decoration: none; }
+.modal a:hover { text-decoration: underline; }
+@media (max-width: 520px) {
+  .detail-stats { grid-template-columns: 1fr; }
+  .fiche { grid-template-columns: 1fr; gap: 3px; }
+  .fiche dd { margin-bottom: 8px; }
+}
