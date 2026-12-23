@@ -23,6 +23,7 @@ const vide = () => ({ title: '', description: '', price: '', duration_hours: '',
 const form = ref(vide())
 const erreurs = ref({})
 const erreurModal = ref('')
+const chargementDetail = ref(false)
 
 const titreModal = computed(() => {
   if (mode.value === 'creation') return 'Ajouter un cours'
@@ -93,10 +94,14 @@ async function ouvrirDetail(c) {
   courant.value = c
   erreurModal.value = ''
   modalOuverte.value = true
+  chargementDetail.value = true
   try {
-    courant.value = (await http('/courses/' + c.id)).data // ajoute enrollments_count
+    const detail = (await http('/courses/' + c.id)).data // ajoute enrollments_count
+    if (courant.value && courant.value.id === c.id) courant.value = detail
   } catch (e) {
-    erreurModal.value = e.message
+    if (courant.value && courant.value.id === c.id) erreurModal.value = e.message
+  } finally {
+    if (courant.value && courant.value.id === c.id) chargementDetail.value = false
   }
 }
 
@@ -208,7 +213,7 @@ onMounted(async () => {
         <td>{{ c.duration_hours }} h</td>
         <td>{{ court(c.description) }}</td>
         <td class="actions">
-          <button @click="ouvrirDetail(c)">Voir</button>
+          <button type="button" @click="ouvrirDetail(c)">Voir</button>
           <button @click="ouvrirEdition(c)">Modifier</button>
           <button class="danger" @click="supprimer(c)">Supprimer</button>
         </td>
@@ -223,16 +228,31 @@ onMounted(async () => {
     <div v-if="erreurModal" class="erreur">{{ erreurModal }}</div>
 
     <template v-if="mode === 'detail' && courant">
-      <dl class="fiche">
-        <dt>Titre</dt><dd>{{ courant.title }}</dd>
-        <dt>Formateur</dt>
-        <dd>{{ courant.instructor ? courant.instructor.name + ' (' + courant.instructor.specialty + ')' : '-' }}</dd>
-        <dt>Prix</dt><dd>{{ prix(courant.price) }}</dd>
-        <dt>Durée</dt><dd>{{ courant.duration_hours }} h</dd>
-        <dt>Inscriptions</dt><dd>{{ nbInscriptions }}</dd>
-      </dl>
-      <h2>Description</h2>
-      <p>{{ courant.description || 'Aucune description pour le moment.' }}</p>
+      <div v-if="chargementDetail" class="chargement-modal" role="status">Chargement des détails du cours…</div>
+      <template v-else>
+        <div class="detail-entete">
+          <span class="detail-etiquette">Cours #{{ courant.id }}</span>
+          <h3>{{ courant.title }}</h3>
+          <p>{{ courant.instructor ? courant.instructor.name : 'Formateur non renseigné' }}</p>
+        </div>
+        <div class="detail-stats">
+          <div class="detail-stat"><span>Prix</span><strong>{{ prix(courant.price) }}</strong></div>
+          <div class="detail-stat"><span>Durée</span><strong>{{ courant.duration_hours }} h</strong></div>
+          <div class="detail-stat"><span>Inscriptions</span><strong>{{ nbInscriptions }}</strong></div>
+        </div>
+        <section class="detail-section">
+          <h3>Formateur</h3>
+          <p v-if="courant.instructor">
+            {{ courant.instructor.name }}
+            <span v-if="courant.instructor.specialty"> · {{ courant.instructor.specialty }}</span>
+          </p>
+          <p v-else class="petit">Aucun formateur associé.</p>
+        </section>
+        <section class="detail-section">
+          <h3>Description</h3>
+          <p class="detail-description">{{ courant.description || 'Aucune description pour le moment.' }}</p>
+        </section>
+      </template>
     </template>
 
     <form v-else id="form-cours" @submit.prevent="enregistrer">
@@ -270,7 +290,7 @@ onMounted(async () => {
     <template #pied>
       <template v-if="mode === 'detail' && courant">
         <button @click="fermer">Fermer</button>
-        <button v-if="!courant.description" :disabled="enGeneration === courant.id" @click="genererDescription(courant)">
+        <button v-if="!chargementDetail && !courant.description" :disabled="enGeneration === courant.id" @click="genererDescription(courant)">
           {{ enGeneration === courant.id ? 'Génération...' : 'Générer (IA)' }}
         </button>
         <button class="danger" @click="supprimer(courant, true)">Supprimer</button>
