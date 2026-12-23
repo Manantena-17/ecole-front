@@ -1,7 +1,8 @@
 <script setup>
-import { ref, onMounted } from 'vue'
+import { ref, computed, onMounted } from 'vue'
 import { http } from '@/api/http'
 import { prix } from '@/utils'
+import Modal from '@/components/Modal.vue'
 import Pagination from '@/components/Pagination.vue'
 
 const cours = ref([])
@@ -10,14 +11,28 @@ const meta = ref(null)
 const page = ref(1)
 const filtreFormateur = ref('')
 const tri = ref('')
-
-const vide = () => ({ title: '', description: '', price: '', duration_hours: '', instructor_id: '' })
-const form = ref(vide())
-const idEnCours = ref(null)
-const erreurs = ref({})
 const message = ref('')
 const erreur = ref('')
 const enGeneration = ref(null)
+
+// Fenêtre modale : 'detail' (consulter), 'creation' ou 'edition'
+const modalOuverte = ref(false)
+const mode = ref('detail')
+const courant = ref(null)
+const vide = () => ({ title: '', description: '', price: '', duration_hours: '', instructor_id: '' })
+const form = ref(vide())
+const erreurs = ref({})
+const erreurModal = ref('')
+
+const titreModal = computed(() => {
+  if (mode.value === 'creation') return 'Ajouter un cours'
+  if (mode.value === 'edition') return 'Modifier le cours'
+  return 'Fiche du cours'
+})
+
+const nbInscriptions = computed(() =>
+  courant.value && courant.value.enrollments_count !== undefined ? courant.value.enrollments_count : '...'
+)
 
 async function charger() {
   try {
@@ -45,14 +60,22 @@ function changerPage(p) {
   charger()
 }
 
-function vider() {
-  form.value = vide()
-  idEnCours.value = null
-  erreurs.value = {}
+function fermer() {
+  modalOuverte.value = false
 }
 
-function modifier(c) {
-  idEnCours.value = c.id
+function ouvrirCreation() {
+  mode.value = 'creation'
+  courant.value = null
+  form.value = vide()
+  erreurs.value = {}
+  erreurModal.value = ''
+  modalOuverte.value = true
+}
+
+function ouvrirEdition(c) {
+  mode.value = 'edition'
+  courant.value = c
   form.value = {
     title: c.title,
     description: c.description || '',
@@ -61,33 +84,48 @@ function modifier(c) {
     instructor_id: c.instructor_id,
   }
   erreurs.value = {}
-  message.value = ''
+  erreurModal.value = ''
+  modalOuverte.value = true
+}
+
+async function ouvrirDetail(c) {
+  mode.value = 'detail'
+  courant.value = c
+  erreurModal.value = ''
+  modalOuverte.value = true
+  try {
+    courant.value = (await http('/courses/' + c.id)).data // ajoute enrollments_count
+  } catch (e) {
+    erreurModal.value = e.message
+  }
 }
 
 async function enregistrer() {
   erreurs.value = {}
+  erreurModal.value = ''
   message.value = ''
   erreur.value = ''
   const body = { ...form.value, description: form.value.description || null }
   try {
-    if (idEnCours.value) {
-      await http('/courses/' + idEnCours.value, { method: 'PUT', body })
-      message.value = 'Cours modifié.'
-    } else {
+    if (mode.value === 'creation') {
       await http('/courses', { method: 'POST', body })
       message.value = 'Cours ajouté.'
       page.value = 1
+    } else {
+      await http('/courses/' + courant.value.id, { method: 'PUT', body })
+      message.value = 'Cours modifié.'
     }
-    vider()
+    fermer()
     charger()
   } catch (e) {
     if (e.status === 422) erreurs.value = e.errors || {}
-    else erreur.value = e.message
+    else erreurModal.value = e.message
   }
 }
 
-async function supprimer(c) {
+async function supprimer(c, depuisModal = false) {
   if (!confirm('Supprimer le cours « ' + c.title + ' » ?')) return
+  if (depuisModal) fermer() // l'erreur éventuelle s'affiche sur la page
   message.value = ''
   erreur.value = ''
   try {
@@ -104,12 +142,17 @@ async function genererDescription(c) {
   enGeneration.value = c.id
   message.value = ''
   erreur.value = ''
+  erreurModal.value = ''
   try {
     await http('/courses/' + c.id + '/generate-description', { method: 'POST' })
     message.value = 'Description générée.'
+    if (modalOuverte.value && courant.value && courant.value.id === c.id) {
+      courant.value = (await http('/courses/' + c.id)).data
+    }
     charger()
   } catch (e) {
-    erreur.value = e.message // 503 si le service IA est indisponible
+    if (modalOuverte.value) erreurModal.value = e.message // 503 si le service IA est indisponible
+    else erreur.value = e.message
   } finally {
     enGeneration.value = null
   }
@@ -117,7 +160,7 @@ async function genererDescription(c) {
 
 function court(texte) {
   if (!texte) return '-'
-  return texte.length > 80 ? texte.slice(0, 80) + '...' : texte
+  return texte.length > 60 ? texte.slice(0, 60) + '...' : texte
 }
 
 onMounted(async () => {
@@ -137,43 +180,6 @@ onMounted(async () => {
   <div v-if="message" class="ok">{{ message }}</div>
   <div v-if="erreur" class="erreur">{{ erreur }}</div>
 
-  <form @submit.prevent="enregistrer">
-    <fieldset>
-      <legend>{{ idEnCours ? 'Modifier un cours' : 'Ajouter un cours' }}</legend>
-      <div class="ligne">
-        <div class="champ large">
-          <label>Titre</label>
-          <input v-model="form.title" />
-          <span v-if="erreurs.title" class="champ-erreur">{{ erreurs.title[0] }}</span>
-        </div>
-        <div class="champ">
-          <label>Prix</label>
-          <input v-model.number="form.price" type="number" min="0" style="width: 120px" />
-          <span v-if="erreurs.price" class="champ-erreur">{{ erreurs.price[0] }}</span>
-        </div>
-        <div class="champ">
-          <label>Durée (heures)</label>
-          <input v-model.number="form.duration_hours" type="number" min="1" style="width: 120px" />
-          <span v-if="erreurs.duration_hours" class="champ-erreur">{{ erreurs.duration_hours[0] }}</span>
-        </div>
-        <div class="champ">
-          <label>Formateur</label>
-          <select v-model="form.instructor_id">
-            <option value="">-- choisir --</option>
-            <option v-for="f in formateurs" :key="f.id" :value="f.id">{{ f.name }}</option>
-          </select>
-          <span v-if="erreurs.instructor_id" class="champ-erreur">{{ erreurs.instructor_id[0] }}</span>
-        </div>
-      </div>
-      <div class="champ" style="margin-bottom: 10px">
-        <label>Description <span class="petit">(laisser vide pour la générer par IA)</span></label>
-        <textarea v-model="form.description" rows="2"></textarea>
-      </div>
-      <button class="principal">{{ idEnCours ? 'Enregistrer' : 'Ajouter' }}</button>
-      <button v-if="idEnCours" type="button" @click="vider">Annuler</button>
-    </fieldset>
-  </form>
-
   <div class="barre">
     <label>Formateur :</label>
     <select v-model="filtreFormateur" @change="filtrer">
@@ -186,6 +192,7 @@ onMounted(async () => {
       <option value="asc">Croissant</option>
       <option value="desc">Décroissant</option>
     </select>
+    <button class="principal" style="margin-left: auto" @click="ouvrirCreation">Ajouter un cours</button>
   </div>
 
   <table>
@@ -201,10 +208,8 @@ onMounted(async () => {
         <td>{{ c.duration_hours }} h</td>
         <td>{{ court(c.description) }}</td>
         <td class="actions">
-          <button v-if="!c.description" :disabled="enGeneration === c.id" @click="genererDescription(c)">
-            {{ enGeneration === c.id ? 'Génération...' : 'Générer (IA)' }}
-          </button>
-          <button @click="modifier(c)">Modifier</button>
+          <button @click="ouvrirDetail(c)">Voir</button>
+          <button @click="ouvrirEdition(c)">Modifier</button>
           <button class="danger" @click="supprimer(c)">Supprimer</button>
         </td>
       </tr>
@@ -213,4 +218,70 @@ onMounted(async () => {
   </table>
 
   <Pagination v-if="meta" :meta="meta" @changer="changerPage" />
+
+  <Modal :ouvert="modalOuverte" :titre="titreModal" largeur="600px" @fermer="fermer">
+    <div v-if="erreurModal" class="erreur">{{ erreurModal }}</div>
+
+    <template v-if="mode === 'detail' && courant">
+      <dl class="fiche">
+        <dt>Titre</dt><dd>{{ courant.title }}</dd>
+        <dt>Formateur</dt>
+        <dd>{{ courant.instructor ? courant.instructor.name + ' (' + courant.instructor.specialty + ')' : '-' }}</dd>
+        <dt>Prix</dt><dd>{{ prix(courant.price) }}</dd>
+        <dt>Durée</dt><dd>{{ courant.duration_hours }} h</dd>
+        <dt>Inscriptions</dt><dd>{{ nbInscriptions }}</dd>
+      </dl>
+      <h2>Description</h2>
+      <p>{{ courant.description || 'Aucune description pour le moment.' }}</p>
+    </template>
+
+    <form v-else id="form-cours" @submit.prevent="enregistrer">
+      <div class="champ">
+        <label>Titre</label>
+        <input v-model="form.title" />
+        <span v-if="erreurs.title" class="champ-erreur">{{ erreurs.title[0] }}</span>
+      </div>
+      <div class="ligne">
+        <div class="champ">
+          <label>Prix</label>
+          <input v-model.number="form.price" type="number" min="0" />
+          <span v-if="erreurs.price" class="champ-erreur">{{ erreurs.price[0] }}</span>
+        </div>
+        <div class="champ">
+          <label>Durée (heures)</label>
+          <input v-model.number="form.duration_hours" type="number" min="1" />
+          <span v-if="erreurs.duration_hours" class="champ-erreur">{{ erreurs.duration_hours[0] }}</span>
+        </div>
+      </div>
+      <div class="champ">
+        <label>Formateur</label>
+        <select v-model="form.instructor_id">
+          <option value="">-- choisir --</option>
+          <option v-for="f in formateurs" :key="f.id" :value="f.id">{{ f.name }} ({{ f.specialty }})</option>
+        </select>
+        <span v-if="erreurs.instructor_id" class="champ-erreur">{{ erreurs.instructor_id[0] }}</span>
+      </div>
+      <div class="champ">
+        <label>Description <span class="petit">(laisser vide pour la générer par IA)</span></label>
+        <textarea v-model="form.description" rows="4"></textarea>
+      </div>
+    </form>
+
+    <template #pied>
+      <template v-if="mode === 'detail' && courant">
+        <button @click="fermer">Fermer</button>
+        <button v-if="!courant.description" :disabled="enGeneration === courant.id" @click="genererDescription(courant)">
+          {{ enGeneration === courant.id ? 'Génération...' : 'Générer (IA)' }}
+        </button>
+        <button class="danger" @click="supprimer(courant, true)">Supprimer</button>
+        <button class="principal" @click="ouvrirEdition(courant)">Modifier</button>
+      </template>
+      <template v-else>
+        <button type="button" @click="fermer">Annuler</button>
+        <button class="principal" type="submit" form="form-cours">
+          {{ mode === 'creation' ? 'Ajouter' : 'Enregistrer' }}
+        </button>
+      </template>
+    </template>
+  </Modal>
 </template>
